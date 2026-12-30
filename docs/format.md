@@ -1,0 +1,9 @@
+# Contratto di portabilità, versione 1
+
+La sorgente comune della struttura SQLite è [profile.sql](../storage/src/main/resources/common/profile.sql). Il prodotto aggiunge le proprie istruzioni SQL e assegna `PRAGMA user_version` alla versione positiva dichiarata. Ogni istruzione termina con un punto e virgola a fine riga. I nomi e le definizioni SQL rientrano nella verifica esatta di sqlite_master. Installare [guard.sql](../storage/src/main/resources/common/guard.sql) come in `TimestampColumns`, per INSERT e UPDATE su ogni tabella con colonne `_ms`. Il timestamp è un intero con segno a 64 bit.
+
+I database sono chiusi e autonomi in modalità DELETE. La riga unica di `local_identity` include il package esatto, il profilo UUID canonico, nome univoco e generazione. Ogni documento usa UUID, nome sicuro, MIME, numero di byte e digest SHA-256 binario. Parti numerate da zero, di 131072 byte tranne l'ultima. Nessuna credenziale, autorizzazione o indirizzo di servizio nelle impostazioni portabili.
+
+[bundle.properties](../backup/src/main/resources/common/bundle.properties) definisce percorso, formato e limiti. L'archivio ZIP interno contiene il manifesto JSON UTF-8 e `profiles/<uuid>.sqlite`. Il manifesto contiene `format`, `product`, `createdAtMs`, `active`, `profiles`. Ogni elemento ha `id`, `bytes` e `sha256` esadecimale. Il flag booleano facoltativo `initialImport` attiva un vincolo ulteriore in fase di ripristino completo. Si accetta solo un profilo iniziale senza scritture e senza sostituzione precedente. L'importazione della sola cronologia resta bloccata per quel tipo di archivio.
+
+Per nuove copie protette usare il formato binario age con destinatario ibrido. Verificare anche la decifratura e l'archivio interno prima di considerare disponibile una copia esterna. Il pacchetto QA e quello di distribuzione sono identità distinte.
