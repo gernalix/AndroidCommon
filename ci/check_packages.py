@@ -59,7 +59,7 @@ for item in products:
     print(f"{item.parent.name}: shared settings in personal and Play, personal code excluded from Play")
 
 reports = []
-for module in ("storage", "backup"):
+for module in ("storage", "backup", "settings-ui"):
     module_reports = list(Path(module, "build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
     if not module_reports:
         raise SystemExit(f"Missing test reports from {module}")
@@ -73,7 +73,7 @@ for item in products:
 count = 0
 for report in reports:
     suite = ET.parse(report).getroot()
-    if any(int(suite.get(metric, "0")) for metric in ("failures", "errors", "skipped")):
+    if int(suite.get("tests","0"))<1 or any(int(suite.get(metric, "0")) for metric in ("failures", "errors", "skipped")):
         raise SystemExit(f"Invalid report {report.name}")
     count += int(suite.get("tests", "0"))
 if not count:

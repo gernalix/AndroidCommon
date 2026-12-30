@@ -51,6 +51,7 @@ jobs:
           path: |
             storage/build/test-results/testDebugUnitTest/TEST-*.xml
             backup/build/test-results/testDebugUnitTest/TEST-*.xml
+            settings-ui/build/test-results/testDebugUnitTest/TEST-*.xml
             */build/reports/lint-results-*.xml
             apps/*/build/reports/lint-results-*.xml
           retention-days: 7

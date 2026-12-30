@@ -41,8 +41,14 @@ class HelpGuide private constructor(
             parsed.scheme=="https" && parsed.rawAuthority=="workflowy.com" &&
                 parsed.rawPath.startsWith("/s/") && parsed.rawPath.split('/').none { it==".." || it=="." } &&
                 parsed.rawPath.matches(Regex("/s/[A-Za-z0-9._~%/-]+")) &&
+                !Regex("%(?:2e|2f|5c|25)",RegexOption.IGNORE_CASE).containsMatchIn(value) &&
                 parsed.rawQuery==null && parsed.rawFragment?.matches(Regex("/[a-f0-9-]{12,36}"))!=false
         }.getOrDefault(false)
+
+        /** Match a path boundary or an exact share plus a public chapter fragment. */
+        internal fun inShare(share:String?,value:String) =
+            share!=null && publicAddress(share) && '#' !in share && publicAddress(value) &&
+                (value.startsWith(share+"#/") || (value!=share && value.startsWith(share.trimEnd('/')+"/")))
 
         fun load(owner:Class<*>,resource:String):HelpGuide {
             val doc=JSONObject(requireNotNull(owner.getResourceAsStream(resource)).bufferedReader().use{it.readText()})
@@ -50,10 +56,11 @@ class HelpGuide private constructor(
             fun list(row:JSONObject,key:String):List<String> = row.getJSONArray(key).let { array->
                 List(array.length()){array.getString(it)}
             }
+            val share=if(doc.isNull("share")) null else doc.getString("share")
             val topics=doc.getJSONObject("topics")
             val articles=topics.keys().asSequence().associateWith { key->
                 val row=topics.getJSONObject(key)
-                val url=if(row.isNull("url")) null else row.getString("url").also {require(publicAddress(it))}
+                val url=if(row.isNull("url")) null else row.getString("url").also {require(inShare(share,it))}
                 HelpArticle(key,row.getString("title"),row.getString("body"),url,list(row,"related"))
             }
             val contexts=doc.getJSONObject("contexts")
@@ -105,6 +112,7 @@ fun HelpButton(key: HelpKey, modifier:Modifier=Modifier) {
         }
     }
     val chapter=current ?: return
+    var unavailable by remember(chapter.id) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest={current=null},
         title={
@@ -122,6 +130,9 @@ fun HelpButton(key: HelpKey, modifier:Modifier=Modifier) {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     if(!opened) Text("On-device guide",color=MaterialTheme.colorScheme.primary,
                         style=MaterialTheme.typography.labelLarge)
+                    if(unavailable) Text("The online guide is unavailable. You can keep reading here.",
+                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite },
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(chapter.body)
                     (chapter.related+target.topics).distinct().filter { it!=chapter.id }.forEach { id->
                         val next=guide.articles.getValue(id)
@@ -131,7 +142,10 @@ fun HelpButton(key: HelpKey, modifier:Modifier=Modifier) {
             }
         },
         confirmButton={TextButton(onClick={current=null}){Text("Close")}},
-        dismissButton={if(chapter.url!=null) TextButton(onClick={opened=openPublic(context,chapter)}){Text("Open online")}},
+        dismissButton={if(chapter.url!=null) TextButton(onClick={
+            opened=openPublic(context,chapter)
+            unavailable=!opened
+        }){Text("Open online")}},
     )
 }
 

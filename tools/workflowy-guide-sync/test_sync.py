@@ -136,6 +136,18 @@ class Example(unittest.TestCase):
         self.write()
         self.sync.project=Project(self.base)
 
+    def test_runtime_carries_only_the_approved_public_share(self):
+        self.assertIsNone(self.project.runtime()["share"])
+        self.bind_published()
+        generated=self.sync.project.runtime()
+        self.assertEqual(self.registry["share"],generated["share"])
+        self.assertEqual(generated["topics"]["X20"]["url"],self.topics["X20"]["url"])
+        self.assertNotIn(self.api.anchor,encode(generated))
+        self.topics["X20"]["url"]=self.registry["share"]+"/%2e%2e/other"
+        self.write()
+        with self.assertRaises(Refused):
+            Project(self.base)
+
     def test_append_preparation_then_publish_and_preserve_every_previous_identity(self):
         self.stage_chapter()
         before=tree(self.api,self.root)

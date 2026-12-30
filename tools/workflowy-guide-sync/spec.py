@@ -214,6 +214,7 @@ class Project:
     def runtime(self):
         namespace = self.registry["prefix"]+"."
         return {"format":1, "version":self.registry["version"], "appId":self.registry["appId"],
+                "share":self.registry.get("share"),
                 "contexts":{e["key"].removeprefix(namespace):{"id":e["uiId"], "topics":e["topics"]}
                             for e in self.contexts if e["state"]=="active"},
                 "topics":{key:dict(self.content[key], url=topic.get("url"), related=topic["related"])
