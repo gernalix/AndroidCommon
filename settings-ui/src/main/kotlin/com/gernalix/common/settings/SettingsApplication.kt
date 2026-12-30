@@ -50,6 +50,7 @@ class ServiceOption(val key: String, val title: String, val integration: LocalIn
 
 /** A product owns its optional screen and uses its own active profile. */
 interface ProductSettings {
+    val contextualHelp: HelpGuide? get() = null
     val title: Int
     val summary: Int
     val schema: ProductSchema

@@ -120,22 +120,22 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
     Monitoring(status, model, busy) { question = Question.MONITOR }
     when (question) {
         Question.DISCONNECT -> Confirm(stringResource(R.string.folder_stop), stringResource(R.string.folder_stop_body),
-            R.string.folder_stop, dismiss) {
+            R.string.folder_stop, dismiss, HelpKey("settings.backup.stop")) {
             model.execute(R.string.folder_unlinked) { configureFolder(null) }
         }
         Question.CLEAR -> Confirm(stringResource(R.string.encryption_off), stringResource(R.string.encryption_warning),
-            R.string.turn_off, dismiss) { model.policy(R.string.encryption_changed) { encryption(false) } }
+            R.string.turn_off, dismiss, HelpKey("settings.backup.clear")) { model.policy(R.string.encryption_changed) { encryption(false) } }
         Question.KEY -> Prompt(
             stringResource(R.string.encryption_key), R.string.key_label, R.string.save, dismiss,
-            detail = stringResource(R.string.key_prompt), valid = { it.isNotBlank() },
+            help = HelpKey("settings.backup.key"), detail = stringResource(R.string.key_prompt), valid = { it.isNotBlank() },
         ) { value -> model.policy(R.string.key_saved, R.string.key_error) { recipient(value) } }
         Question.MONITOR -> Prompt(
             stringResource(R.string.monitoring), R.string.monitor_field, R.string.save, dismiss,
-            detail = stringResource(R.string.monitor_help), secret = true,
+            help = HelpKey("settings.backup.monitor"), detail = stringResource(R.string.monitor_help), secret = true,
             error = R.string.monitor_invalid, valid = BackupMonitoring::validUrl,
         ) { url -> model.execute(R.string.monitor_saved, R.string.monitor_invalid) { monitoring(url) } }
         Question.EXPORT -> Confirm(stringResource(R.string.raw_export), stringResource(R.string.raw_warning, current.name),
-            R.string.confirm, dismiss) {
+            R.string.confirm, dismiss, HelpKey("settings.backup.export")) {
             expected = current.id
             openPicker { createOutput.launch(product + ".sqlite") }
         }
@@ -150,12 +150,18 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
         val success = if (kind == Import.HISTORY) R.string.history_imported else R.string.restore_ok
         model.execute(success, R.string.restore_error) { restore(source, kind.operation, id, secret, revision) }
     }
+    val topic = when(kind) {
+        Import.ALL -> HelpKey("settings.backup.restore")
+        Import.HISTORY -> HelpKey("settings.backup.history")
+        Import.NEW -> HelpKey("settings.backup.inactive")
+        Import.REPLACE -> HelpKey("settings.backup.replace")
+    }
     if (kind == Import.ALL || kind == Import.HISTORY) Prompt(
         stringResource(kind.title), R.string.restore_key, kind.action, ::clear,
-        detail = stringResource(kind.description) + "\n\n" + stringResource(R.string.restore_key_info),
+        help = topic, detail = stringResource(kind.description) + "\n\n" + stringResource(R.string.restore_key_info),
         secret = true,
     ) { restore(it) }
-    else Confirm(stringResource(kind.title), stringResource(kind.description), kind.action, ::clear) { restore(null) }
+    else Confirm(stringResource(kind.title), stringResource(kind.description), kind.action, ::clear, topic) { restore(null) }
 }
 
 @Composable

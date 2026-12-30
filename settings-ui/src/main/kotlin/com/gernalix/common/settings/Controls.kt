@@ -74,10 +74,10 @@ fun Action(label: Int, enabled: Boolean = true, primary: Boolean = false, onClic
 }
 
 @Composable
-fun Confirm(title: String, detail: String, action: Int, dismiss: () -> Unit, accept: () -> Unit) {
+fun Confirm(title: String, detail: String, action: Int, dismiss: () -> Unit, help: HelpKey? = null, accept: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(title) },
+        title = { HelpTitle(title,help) },
         text = { Text(detail, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton({ dismiss(); accept() }) { Text(stringResource(action)) } },
         dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.cancel)) } },
@@ -90,7 +90,7 @@ fun Confirm(title: String, detail: String, action: Int, dismiss: () -> Unit, acc
 fun Prompt(
     title: String, label: Int, action: Int, dismiss: () -> Unit, initial: String = "",
     detail: String? = null, secret: Boolean = false, error: Int? = null,
-    valid: (String) -> Boolean = { true }, accept: (String) -> Unit,
+    valid: (String) -> Boolean = { true }, help: HelpKey? = null, accept: (String) -> Unit,
 ) {
     val field = remember { TextFieldState(initial) }
     val value = field.text
@@ -99,7 +99,7 @@ fun Prompt(
     AlertDialog(
         properties = DialogProperties(securePolicy = if (secret) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
         onDismissRequest = dismiss,
-        title = { Text(title) },
+        title = { HelpTitle(title,help) },
         text = {
             val view = LocalView.current
             SideEffect {

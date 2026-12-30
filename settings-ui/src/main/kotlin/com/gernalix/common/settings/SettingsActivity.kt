@@ -41,10 +41,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gernalix.common.backup.BackupStatus
 import com.gernalix.common.storage.EpochMillis
 
-internal enum class Page(val title: Int) {
-    HOME(R.string.settings_title), GUIDE(R.string.guide_title), PROFILES(R.string.profiles_title),
-    BACKUP(R.string.backup_title), HISTORY(R.string.history_title), PRIVACY(R.string.privacy_title),
-    SHORTCUTS(R.string.shortcuts_title), DIAGNOSTICS(R.string.diagnostics), PRODUCT(R.string.settings_title),
+internal enum class Page(val title: Int,val help: HelpKey) {
+    HOME(R.string.settings_title, HelpKey("settings.home")), GUIDE(R.string.guide_title, HelpKey("settings.setup")), PROFILES(R.string.profiles_title, HelpKey("settings.profiles")),
+    BACKUP(R.string.backup_title, HelpKey("settings.backup")), HISTORY(R.string.history_title, HelpKey("settings.history")), PRIVACY(R.string.privacy_title, HelpKey("settings.privacy")),
+    SHORTCUTS(R.string.shortcuts_title, HelpKey("settings.shortcuts")), DIAGNOSTICS(R.string.diagnostics, HelpKey("settings.diagnostics")), PRODUCT(R.string.settings_title, HelpKey("settings.product")),
 }
 
 /** This product's palette is shared by the settings, domain screens and UI tests. */
@@ -130,6 +130,13 @@ class SettingsActivity : ComponentActivity() {
                 Column {
                     TopAppBar(
                         title = { Text(stringResource(if (page == Page.PRODUCT) host.productSettings?.title ?: page.title else page.title)) },
+                        actions = {
+                            HelpButton(when {
+                                data==null && !state.busy -> HelpKey("settings.load.error")
+                                message!=null -> HelpKey("settings.result")
+                                else -> page.help
+                            })
+                        },
                         navigationIcon = {
                             if (page != Page.HOME) IconButton({ navigate(Page.HOME) }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
@@ -213,7 +220,7 @@ class SettingsActivity : ComponentActivity() {
                 }
             }
             if (consent) Confirm(stringResource(R.string.enable_service, service.title), service.integration.description,
-                R.string.confirm, { consent = false }) { toggle(true) }
+                R.string.confirm, { consent = false }, HelpKey("settings.service.consent")) { toggle(true) }
         }
         Route(R.string.shortcuts_title, stringResource(R.string.shortcuts_summary)) { navigate(Page.SHORTCUTS) }
         Route(R.string.privacy_title, stringResource(R.string.privacy_summary)) { navigate(Page.PRIVACY) }

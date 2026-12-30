@@ -37,6 +37,9 @@ jobs:
         run: bash ci/sdk.sh
       - name: Verify isolation and versioned contracts
         run: python3 ci/boundaries.py
+      - name: Exercise guide lifecycle with isolated fixtures
+        working-directory: tools/workflowy-guide-sync
+        run: python3 -B -m unittest -v
       - name: Test libraries, lint and package both clients
         run: bash ci/build.sh
       - name: Build a separate Gradle root using only public library sources

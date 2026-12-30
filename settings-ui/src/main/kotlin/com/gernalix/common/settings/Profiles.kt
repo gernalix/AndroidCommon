@@ -52,6 +52,11 @@ internal fun Profiles(list: ProfileList, model: SettingsModel, busy: Boolean) {
             val rename = action == Edit.RENAME
             val copy = action == Edit.COPY
             Prompt(
+                help = when {
+                    rename -> HelpKey("settings.profiles.rename")
+                    copy -> HelpKey("settings.profiles.copy")
+                    else -> HelpKey("settings.profiles.new")
+                },
                 title = when {
                     rename -> stringResource(R.string.rename_title, target.name)
                     copy -> stringResource(R.string.clone_title, target.name)
@@ -73,18 +78,18 @@ internal fun Profiles(list: ProfileList, model: SettingsModel, busy: Boolean) {
             }
         }
         Edit.SWITCH -> Confirm(stringResource(R.string.switch_title, target.name), stringResource(R.string.switch_text),
-            R.string.switch_profile, dismiss) {
+            R.string.switch_profile, dismiss, HelpKey("settings.profiles.switch")) {
             model.execute(R.string.profile_switched) { profiles.switchTo(target.id) }
         }
         Edit.REMOVE -> Confirm(stringResource(R.string.remove_title, target.name), stringResource(R.string.remove_text),
-            R.string.remove, dismiss) {
+            R.string.remove, dismiss, HelpKey("settings.profiles.remove")) {
             model.execute(R.string.profile_removed) {
                 check(profiles.profiles() == list)
                 profiles.removeInactive(target.id)
             }
         }
         Edit.UNDO -> Confirm(stringResource(R.string.undo_title), stringResource(R.string.undo_text),
-            R.string.undo_action, dismiss) {
+            R.string.undo_action, dismiss, HelpKey("settings.profiles.undo")) {
             model.execute(R.string.undo_success) { profiles.undoReplacement() }
         }
     }
