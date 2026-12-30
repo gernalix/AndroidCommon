@@ -44,6 +44,14 @@ class Anonymous(unittest.TestCase):
             with self.assertRaises(Refused):
                 resolve(rows)
 
+    def test_accept_only_approved_previous_title_on_the_same_node(self):
+        titles=dict(self.known,Renamed=self.known["Chapter"])
+        self.assertEqual(validate([self.item],titles,"Renamed"),self.item)
+        with self.assertRaises(Refused):
+            validate([dict(self.item,id=str(UUID(int=999)))],titles,"Renamed")
+        with self.assertRaises(Refused):
+            validate([self.item],titles,"Unknown")
+
     def test_allow_only_verified_share(self):
         self.assertTrue(same_share(self.root,self.root+"#/000000000001"))
         self.assertFalse(same_share(self.root,"https://workflowy.com/#/000000000001"))

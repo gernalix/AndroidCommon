@@ -105,19 +105,38 @@ def publish(args,project):
         return synchronize(args,project,work)
 
 
+def staging_manifest(project,prepared):
+    from anonymous import fingerprint
+    rows=prepared["remote"]["rows"]
+    require(rows.keys()==project.topics.keys(),"Incomplete reservation inventory")
+    return {"share":project.registry["share"],
+            "fingerprints":{"root":project.registry["rootFingerprint"],
+                            **{key:fingerprint(row["id"]) for key,row in rows.items()}}}
+
+
 def synchronize(args,project,work):
     root_spec=project.config["root"]
     revision=git(project.base,"rev-parse","HEAD").strip()
     require(not git(project.base,"status","--porcelain","--untracked-files=normal").strip(),"Use a clean checkout")
+    prepare=bool(project.staged())
+    require(args.command=="plan" or (args.command=="prepare")==prepare,"Use prepare for staged nodes only")
+    require(not args.bootstrap or (args.command=="preview" and not project.registry.get("share")),
+            "Bootstrap is only for a new preview")
     if args.command=="release":
         require(project.registry["channel"]=="release" and args.version==project.registry["version"],
                 "Preview or mismatched version cannot be released")
-    else:
+    elif args.command!="plan":
         require(project.registry["channel"]=="preview","Only the release gate may publish the production edition")
+        if not prepare:
+            for filename in ("last-synchronized.json","last-verified-publication.json","publication.json"):
+                past=work/filename
+                require(not past.exists() or read(past)["channel"]!="release",
+                        "Preview cannot replace a distributed or pending release")
     require(revision==args.revision,"Wrong candidate revision")
     successful=verify_ci(project,revision) if args.command!="plan" else {}
     last=work/"last-synchronized.json"
     previous=read(last)["revision"] if last.exists() else None
+    require(not prepare or previous, "A previously synchronized guide is required")
     if previous:
         report=audit(project,previous)
         if args.command!="plan":
@@ -125,7 +144,7 @@ def synchronize(args,project,work):
     with client() as api:
         root,guard=root_under(api,args.parent,root_spec["title"],root_spec["note"],work,args.bootstrap)
         sync=GuideSync(api,project,root,work,guard)
-        dry=sync.run(sha=revision,recover=args.reconcile)
+        dry=sync.run(sha=revision,recover=args.reconcile,prepare=prepare)
         if args.command=="plan":
             return dict(dry,planDigest=digest(dry))
         store(work/"dry-run.json",dry)
@@ -133,9 +152,16 @@ def synchronize(args,project,work):
             require(args.plan==digest(dry),"Dry run changed. Review current state")
         record={"atMs":now_ms(),"revision":revision,"version":project.registry["version"],
                 "workflows":successful,"result":"incomplete","channel":project.registry["channel"]}
-        receipt=work/"publication.json"
+        receipt=work/("preparation.json" if prepare else "publication.json")
         store(receipt,record)
-        result=sync.run(sha=revision,write=True,recover=args.reconcile,expected_plan=digest(dry))
+        result=sync.run(sha=revision,write=True,recover=args.reconcile,expected_plan=digest(dry),prepare=prepare)
+        if prepare:
+            store(work/"pilot.json",staging_manifest(project,read(work/"last-prepared.json")))
+            record.update(atMs=now_ms(),remoteDigest=result["remoteDigest"],result="prepared")
+            store(receipt,record)
+            return {"result":"prepared","revision":revision,"atMs":record["atMs"],
+                    "staged":sorted(project.staged()),"operations":len(result["operations"])}
+
         # Credentials stay here. Browser evidence comes from an isolated anonymous run on the public candidate.
         if args.command=="release" or project.registry.get("share"):
             gate=project.config["anonymousWorkflow"]
@@ -193,6 +219,11 @@ def audit_after_publish(project,revision,result,successful):
 
 
 def validate_proof(project,report,pending,run_id):
+    expected={key:{field:topic[field] for field in ("nodeId","url")} for key,topic in project.topics.items()}
+    require(not project.staged() and project.registry.get("share") and
+            report.get("share")==project.registry["share"] and
+            report.get("rootFingerprint")==project.registry["rootFingerprint"] and
+            not report.get("pending") and report.get("topics")==expected,"Evidence has different public bindings")
     require(report["revision"]==pending["revision"] and report["version"]==project.registry["version"] and
             type(report["atMs"]) is int and type(report["startedAtMs"]) is int and
             pending["afterMs"]<=report["startedAtMs"]<=report["atMs"] and
@@ -203,7 +234,7 @@ def validate_proof(project,report,pending,run_id):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command",choices=("check","compile","plan","preview","release"))
+    parser.add_argument("command",choices=("check","compile","plan","preview","prepare","release"))
     parser.add_argument("--project",type=Path,default=Path.cwd())
     parser.add_argument("--output",type=Path)
     parser.add_argument("--base")

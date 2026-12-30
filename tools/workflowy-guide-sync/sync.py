@@ -108,6 +108,25 @@ def desired(project):
     return rows
 
 
+def reservation(key,parent):
+    """No unreleased titles, descriptions, links or behavior in a distributed guide."""
+    return {"parent":parent,"name":"Reserved chapter · "+key,
+            "note":"Preview · Not released\n\nThis chapter is reserved for a future edition.\n\nGuide topic "+key}
+
+
+def prepare_only(project,current):
+    """Append neutral nodes. A separate verified cutover is required to apply the actual edition."""
+    require(project.staged() and project.registry["channel"]=="preview" and project.registry.get("share"),
+            "Nothing to reserve in a published guide")
+    wanted={k:{field:row[field] for field in ("parent","name","note")} for k,row in current.items()}
+    for key in project.ordered():
+        if key in project.staged():
+            row=reservation(key,project.topics[key]["parent"])
+            require(key not in wanted or wanted[key]==row,"Reserved node has unexpected content")
+            wanted[key]=row
+    return wanted
+
+
 def shape(rows):
     children = defaultdict(list)
     for key,row in rows.items():
@@ -226,13 +245,14 @@ class GuideSync:
         self.state=self.directory/"checkpoint.json"
         self.last=self.directory/"last-synchronized.json"
 
-    def run(self, *, write=False, sha="", recover=False, expected_plan=None):
+    def run(self, *, write=False, sha="", recover=False, expected_plan=None, prepare=False):
         with exclusive(self.directory):
-            return self._run(write,sha,recover,expected_plan)
+            return self._run(write,sha,recover,expected_plan,prepare)
 
-    def _run(self,write,sha,recover,expected_plan):
+    def _run(self,write,sha,recover,expected_plan,prepare):
+        require(bool(self.project.staged())==prepare, "Use prepare only for missing preview reservations")
         wanted=desired(self.project)
-        token=digest([list(wanted),wanted])
+        token=digest(["prepare",self.project.registry]) if prepare else digest([list(wanted),wanted])
         self.anchor()
         current=tree(self.api,self.root)
         prior=read(self.state) if self.state.exists() else {}
@@ -240,6 +260,8 @@ class GuideSync:
         pending=prior.get("pending")
         if pending:
             require(prior["target"]==token,"Resume the interrupted revision before starting another")
+        if prepare:
+            wanted=prepare_only(self.project,current)
         compare_checkpoint(prior,current,pending,wanted)
         for key,row in current.items():
             require(key in self.project.topics, "Retain the archived chapter")
@@ -247,6 +269,8 @@ class GuideSync:
         require(all(not info.get("nodeId") or key in current for key,info in self.project.topics.items()),
                 "Published node missing. Recover the original instead of replacing its ID")
         tasks=plan(current,wanted)
+        require(not prepare or all(a=="create" and k in self.project.staged() for a,k,_,_ in tasks),
+                "Preparation can only append new reservations")
         if pending and list(pending) in [list(task) for task in tasks] and write and not recover:
             raise Refused("Unconfirmed write. Re-read and reconcile the same checkpoint before retrying")
         report={"revision":sha,"version":self.project.registry["version"],"channel":self.project.registry["channel"],
@@ -277,5 +301,6 @@ class GuideSync:
         current=after
         checkpoint(None)
         report.update(verifiedAtMs=now_ms(),remoteDigest=digest(image(after)))
-        store(self.last,dict(report,remote=image(after)))
+        receipt=self.directory/"last-prepared.json" if prepare else self.last
+        store(receipt,dict(report,remote=image(after)))
         return report

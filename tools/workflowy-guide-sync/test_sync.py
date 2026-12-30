@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from uuid import UUID
 
-from guide import root_under, validate_proof, download_proof
+from guide import root_under, validate_proof, download_proof, staging_manifest, synchronize
+from anonymous import targets, fingerprint
 from impact import audit
 from spec import digest, Project, Refused, check_history, encode, public_url, read
 from sync import GuideSync, exclusive, tree
@@ -111,6 +112,107 @@ class Example(unittest.TestCase):
         command("add",".")
         command("-c","user.name=Fixture","-c","user.email=fixture@example.invalid","commit","-qm","fixture")
         return command("rev-parse","HEAD")
+
+    def bind_published(self):
+        self.publish()
+        self.api.writes.clear()
+        self.registry.update(share="https://workflowy.com/s/public/example",
+                             rootFingerprint=fingerprint(self.root))
+        for key,node in self.identifiers().items():
+            self.topics[key].update(nodeId=node,url=self.registry["share"]+"#/"+node[-12:])
+        self.write()
+        self.sync.project=Project(self.base)
+        self.publish()
+        self.api.writes.clear()
+
+    def stage_chapter(self):
+        self.bind_published()
+        self.topics["X40"]=dict(self.topics["X30"],key="example.another",order=3,
+                                nodeId=None,url=None,staged=True)
+        self.registry["contexts"][1]["topics"].append("X40")
+        self.markdown=self.markdown.replace("Read one page.","Read a second page.")
+        self.markdown+="\n## X40 · Next edition\n\nAn upcoming feature.\n"
+        self.topics["X30"].update(parent=None,order=2)
+        self.write()
+        self.sync.project=Project(self.base)
+
+    def test_append_preparation_then_publish_and_preserve_every_previous_identity(self):
+        self.stage_chapter()
+        before=tree(self.api,self.root)
+        prior=self.sync.last.read_bytes()
+        with self.assertRaises(Refused):
+            self.publish()
+        report=self.sync.run(sha=self.sha,prepare=True)
+        self.assertEqual([(o["action"],o["topic"]) for o in report["operations"]],[("create","X40")])
+        self.assertFalse(self.api.writes)
+        self.publish(prepare=True,expected_plan=digest(report))
+        self.assertEqual(self.publish(prepare=True)["operations"],[])
+        self.assertEqual(prior,self.sync.last.read_bytes())
+        after=tree(self.api,self.root)
+        self.assertEqual({k:after[k] for k in before},before)
+        new=after["X40"]
+        self.assertEqual(self.api.writes,[("create",new["id"])])
+        self.assertNotIn("upcoming",new["note"])
+        self.assertNotIn("Next edition",new["name"])
+        self.assertIn("Not released",new["note"])
+        manifest=staging_manifest(self.sync.project,read(self.directory/"last-prepared.json"))
+        self.assertNotIn("X40",targets(self.sync.project,None)[1])
+        self.assertEqual(targets(self.sync.project,manifest)[1]["X40"],fingerprint(new["id"]))
+        bad=copy.deepcopy(manifest)
+        bad["fingerprints"]["X10"]="b"*64
+        with self.assertRaises(Refused):
+            targets(self.sync.project,bad)
+        self.topics["X40"].update(nodeId=new["id"],url=self.registry["share"]+"#/"+new["id"][-12:],
+                                 previousTitles=[new["name"]],staged=False)
+        self.registry["channel"]="release"
+        self.write()
+        self.sync.project=Project(self.base)
+        approved=targets(self.sync.project,None)[3]
+        self.assertEqual(approved["Next edition"],approved[new["name"]])
+        self.publish()
+        self.assertEqual(self.identifiers(),{k:v["id"] for k,v in after.items()})
+        self.assertEqual(self.api.items[new["id"]]["name"],"Next edition")
+        self.assertEqual(self.publish()["operations"],[])
+
+    def test_reservation_recovery_and_release_prohibition(self):
+        self.stage_chapter()
+        self.api.fail="after"
+        with self.assertRaises(TimeoutError):
+            self.publish(prepare=True)
+        self.publish(prepare=True)
+        self.assertEqual(len(self.api.writes),1)
+        self.registry["channel"]="release"
+        self.write()
+        with self.assertRaises(Refused):
+            Project(self.base)
+        self.registry["channel"]="preview"
+        self.topics["X40"].pop("staged")
+        self.write()
+        with self.assertRaises(Refused):
+            Project(self.base)
+
+    def test_preflight_title_aliases_and_old_public_addresses_are_stable(self):
+        self.bind_published()
+        self.topics["X10"]["aliases"]=[self.registry["share"]+"#/111111111111"]
+        before=copy.deepcopy(self.registry)
+        self.topics["X10"]["aliases"]=[]
+        with self.assertRaises(Refused):
+            check_history(before,self.registry)
+        self.topics["X10"]["previousTitles"]=["Read"]
+        self.write()
+        with self.assertRaises(Refused):
+            Project(self.base)
+        self.topics["X10"].update(previousTitles=["Welcome"],nodeId=str(UUID(int=999)))
+        with self.assertRaises(Refused):
+            check_history(before,self.registry,branch=True)
+
+    def test_preview_cannot_overwrite_a_release(self):
+        from types import SimpleNamespace
+        self.bind_published()
+        self.sha=self.commit()
+        (self.directory/"last-verified-publication.json").write_text(encode({"channel":"release"}))
+        with self.assertRaisesRegex(Refused,"Preview cannot replace"):
+            synchronize(SimpleNamespace(command="preview",bootstrap=False),self.sync.project,self.directory)
 
     def test_create_dry_run_and_repeated_noop(self):
         self.assertEqual(len(self.sync.run()["operations"]),3)
@@ -254,13 +356,18 @@ class Example(unittest.TestCase):
             audit(revised,self.sha)
 
     def test_verified_public_report_requires_fresh_readback_version_revision_and_every_chapter(self):
+        self.bind_published()
+        self.project=self.sync.project
         registry=digest(self.project.registry)
         request={"registry":registry,"revision":self.sha,"afterMs":1234567890123}
         success=dict(revision=self.sha,registry=registry,version="1",startedAtMs=1234567890124,
-                     atMs=1234567890140,run=77,success=True,contentMatches=True,verified=3)
+                     atMs=1234567890140,run=77,success=True,contentMatches=True,verified=3,
+                     topics={key:{"nodeId":t["nodeId"],"url":t["url"]} for key,t in self.topics.items()},
+                     share=self.registry["share"],rootFingerprint=self.registry["rootFingerprint"])
         validate_proof(self.project,success,request,77)
         for key,value in dict(version="2",verified=2,startedAtMs=1234567890122,atMs=1234567890122,
-                              success=False,contentMatches=False,revision="b"*40,registry="wrong",run=76).items():
+                              success=False,contentMatches=False,revision="b"*40,registry="wrong",run=76,
+                              rootFingerprint="c"*64,topics={},share=None,pending=["X30"]).items():
             with self.subTest(key=key),self.assertRaises(Refused):
                 validate_proof(self.project,dict(success,**{key:value}),request,77)
 

@@ -88,6 +88,9 @@ def chapters(markdown):
 def check_history(previous, current, *, branch=False):
     """Retired identities remain reserved. Concurrent branches may each introduce distinct IDs."""
     require(previous["appId"] == current["appId"], "Registry owner changed")
+    if previous.get("share") and (not branch or current.get("share")):
+        require(previous["share"]==current.get("share") and
+                previous.get("rootFingerprint")==current.get("rootFingerprint"), "Replaced public guide")
     by_key = {e["key"]:e for e in current["contexts"]}
     by_id = {e["uiId"]:e for e in current["contexts"]}
     for old in previous["contexts"]:
@@ -105,10 +108,13 @@ def check_history(previous, current, *, branch=False):
         require(key in current["topics"], "Chapter removed. Retain an archived entry")
         new = current["topics"][key]
         require(old["key"] == new["key"], "Topic ID reused")
-        if old.get("nodeId") and not branch:
+        if not branch:
+            require(old["state"]=="active" or new["state"]!="active","Retired chapter ID cannot be recycled")
+        if old.get("nodeId") and (not branch or new.get("nodeId")):
             require(old["nodeId"] == new.get("nodeId"), "Replaced remote identity")
-            require(old.get("url") == new.get("url") or old["url"] in new.get("aliases", []),
-                    "A supported public link was removed")
+            if not branch:
+                require({old["url"],*old.get("aliases",[])} <= {new.get("url"),*new.get("aliases",[])},
+                        "A supported public link was removed")
 
 
 class Project:
@@ -133,10 +139,18 @@ class Project:
         require(not re.search(r"https?://|op://|<",self.config["root"]["title"]+self.config["root"]["note"]),
                 "Root must contain only public text")
         keys, nodes, urls, ranks = set(), set(), set(), set()
+        labels = {self.config["root"]["title"]}
         for key, topic in self.topics.items():
             require(TOPIC.fullmatch(key) and topic["state"] in STATES and topic["key"] not in keys and
                     SEMANTIC.fullmatch(topic["key"]), "Invalid topic identity")
             keys.add(topic["key"])
+            previous=topic.get("previousTitles",[])
+            require(isinstance(previous,list) and (not previous or topic.get("nodeId")), "Unbound previous title")
+            for title in [self.content[key]["title"],*previous]:
+                require(isinstance(title,str) and 0<len(title)<=160 and title==" ".join(title.split())
+                        and title not in labels and not re.search(r"https?://|op://|<|\u200b",title),
+                        "Ambiguous or invalid public title")
+                labels.add(title)
             parent = topic["parent"]
             require((parent is None or parent in self.topics) and type(topic["order"]) is int and
                     (parent, topic["order"]) not in ranks, "Missing parent or conflicting sibling order")
@@ -153,6 +167,11 @@ class Project:
                 p = self.topics[p]["parent"]
             node, link = topic.get("nodeId"), topic.get("url")
             require(bool(node) == bool(link), "Public locator requires both identity and URL")
+            staged=topic.get("staged",False)
+            require(type(staged) is bool and (not staged or
+                    (r.get("share") and r["channel"]=="preview" and topic["state"]=="active"
+                     and node is None and link is None)), "Invalid preview reservation")
+            require(node or not topic.get("aliases"),"Unbound public aliases")
             if node:
                 require(uuid(node) and node not in nodes, "Duplicate or invalid public node")
                 nodes.add(node)
@@ -161,8 +180,9 @@ class Project:
                             url.startswith(r["share"]+"#/")) and url not in urls,
                             "Duplicate, internal or foreign link")
                     urls.add(url)
-            elif r["channel"] == "release" or r.get("share"):
+            elif r["channel"]=="release" or (r.get("share") and not staged):
                 raise Refused("Unverified chapter blocks release")
+        require(not r.get("share") or nodes,"A public guide must retain its existing bindings")
         identifiers, semantic, referenced = set(),set(),set()
         for item in self.contexts:
             key, number = item["key"], item["uiId"]
@@ -181,6 +201,9 @@ class Project:
                 referenced.update(refs)
         require(not {k for k,t in self.topics.items() if t["state"]=="active" and k not in referenced},
                 "Orphan active chapter")
+
+    def staged(self):
+        return {key for key,topic in self.topics.items() if topic.get("staged")}
 
     def ordered(self, parent=None):
         children = sorted((t["order"], k) for k,t in self.topics.items() if t["parent"] == parent)
