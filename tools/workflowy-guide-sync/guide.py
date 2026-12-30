@@ -125,7 +125,7 @@ def synchronize(args,project,work):
         sync=GuideSync(api,project,root,work,guard)
         dry=sync.run(sha=revision,recover=args.reconcile)
         if args.command=="plan":
-            return dry
+            return dict(dry,planDigest=digest(dry))
         store(work/"dry-run.json",dry)
         if args.plan:
             require(args.plan==digest(dry),"Dry run changed. Review current state")
@@ -180,8 +180,9 @@ def main():
     os.umask(0o077)
     try:
         project=Project(args.project)
-        count=project.inventory()
-        project.generate(write=args.command=="compile")
+        if args.command in ("check","compile"):
+            count=project.inventory()
+            project.generate(write=args.command=="compile")
         if args.command=="check":
             base=args.base or event_baseline(project.base)
             branches=git(project.base,"for-each-ref","--format=%(objectname)","refs/remotes/origin/task").splitlines()

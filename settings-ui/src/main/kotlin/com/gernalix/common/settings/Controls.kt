@@ -26,9 +26,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 
 @Composable
-fun Heading(title: Int) {
-    Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+fun Heading(title: Int, help: HelpKey? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f).padding(top = 8.dp).semantics { heading() })
+        if (help != null) HelpButton(help)
+    }
 }
 
 @Composable

@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.format.Formatter
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +31,7 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
     val context = LocalContext.current
     val current = data.profiles.active
     val status = data.backup
+    var noPicker by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<Question?>(null) }
     val dismiss = { question = null }
     var requested by rememberSaveable { mutableStateOf<Import?>(null) }
@@ -51,9 +51,9 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
         expected = null
     }
     fun openPicker(block: () -> Unit) {
-        try { block() }
+        try { noPicker=false; block() }
         catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.file_picker_error, Toast.LENGTH_SHORT).show()
+            noPicker = true
         }
     }
     fun select(input: Import) {
@@ -64,6 +64,7 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
     }
     Panel(true) {
         Text(backupSummary(status), style = MaterialTheme.typography.titleLarge)
+        if (noPicker) HelpTitle(stringResource(R.string.file_picker_error),HelpKey("settings.backup.picker.error"))
         if (status.folder != null) {
             val name = runCatching { DocumentsContract.getTreeDocumentId(status.folder).substringAfterLast('/') }.getOrNull()
             if (!name.isNullOrBlank()) Detail(name)
@@ -71,11 +72,14 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
                 Detail(stringResource(R.string.backup_date, timestamp(requireNotNull(status.lastSuccessAtMs))))
             Detail(stringResource(R.string.backup_versions, status.copies, Formatter.formatFileSize(context, status.retainedBytes)))
             if (status.cleanupPending) Detail(stringResource(R.string.backup_cleanup), warning = true)
-            status.error?.let { Detail(stringResource(it.message()), warning = true) }
+            status.error?.let {
+                Detail(stringResource(it.message()), warning = true)
+                HelpButton(HelpKey("settings.backup.problem"))
+            }
             Action(R.string.backup_recheck, !busy, onClick = model::refresh)
         }
     }
-    Heading(R.string.protection)
+    Heading(R.string.protection, HelpKey("settings.backup.protection"))
     val encrypted = status.choice.mode == BackupProtectionMode.ENCRYPTED
     val recipient = status.choice.recipient
     Panel {
@@ -89,7 +93,7 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
             question = Question.KEY
         }
     }
-    Heading(R.string.backup_folder)
+    Heading(R.string.backup_folder, HelpKey("settings.backup.folder"))
     Panel {
         Detail(stringResource(R.string.folder_summary))
         Action(if (status.folder == null) R.string.folder_choose else R.string.folder_change,
@@ -102,21 +106,21 @@ internal fun Backup(product: String, data: SettingsSnapshot, model: SettingsMode
         }
         Detail(stringResource(R.string.retention_text))
     }
-    Heading(R.string.recovery)
+    Heading(R.string.recovery, HelpKey("settings.backup.full"))
     Panel {
         Detail(stringResource(R.string.recovery_description))
         Action(R.string.restore_all, !busy) { select(Import.ALL) }
         Action(R.string.history_import, !busy) { select(Import.HISTORY) }
         if (data.profiles.canUndoReplacement) Detail(stringResource(R.string.undo_text))
     }
-    Heading(R.string.sqlite_title)
+    Heading(R.string.sqlite_title, HelpKey("settings.backup.sqlite"))
     Panel {
         Detail(stringResource(R.string.sqlite_note))
         Action(R.string.raw_export, !busy) { question = Question.EXPORT }
         Action(R.string.raw_import, !busy) { select(Import.NEW) }
         Action(R.string.raw_replace, !busy) { select(Import.REPLACE) }
     }
-    Heading(R.string.monitoring)
+    Heading(R.string.monitoring, HelpKey("settings.backup.ping"))
     Monitoring(status, model, busy) { question = Question.MONITOR }
     when (question) {
         Question.DISCONNECT -> Confirm(stringResource(R.string.folder_stop), stringResource(R.string.folder_stop_body),

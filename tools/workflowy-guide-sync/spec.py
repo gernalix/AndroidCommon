@@ -154,7 +154,8 @@ class Project:
                 require(uuid(node) and node not in nodes, "Duplicate or invalid public node")
                 nodes.add(node)
                 for url in [link]+topic.get("aliases",[]):
-                    require(public_url(url) and r.get("share") and url.startswith(r["share"]) and url not in urls,
+                    require(public_url(url) and r.get("share") and (url.startswith(r["share"].rstrip("/")+"/") or
+                            url.startswith(r["share"]+"#/")) and url not in urls,
                             "Duplicate, internal or foreign link")
                     urls.add(url)
             elif r["channel"] == "release" or r.get("share"):
@@ -210,6 +211,9 @@ class Project:
             for path in root.rglob(rule["glob"]):
                 text = path.read_text()
                 name = str(path.relative_to(self.base))
+                if rule.get("interactive") and re.search(rule["interactive"],text):
+                    require(name in {i["source"] for i in config.get("structuralChecks",[])},
+                            "New UI file needs an inventory: "+name)
                 for key in markers.findall(text):
                     name_key=self.registry["prefix"]+"."+key
                     require(name_key not in sources, "Duplicate typed declaration: "+name_key)
@@ -231,4 +235,7 @@ class Project:
             text=safe_path(self.base,group["source"]).read_text()
             actual=set(re.findall(group["pattern"],text,re.M))
             require(actual==set(group["names"]), "Missing, renamed or new unreviewed surface in "+group["source"])
+        for version in config.get("versionChecks", []):
+            value=re.findall(version["pattern"],safe_path(self.base,version["source"]).read_text(),re.M)
+            require(value==[self.registry[version["field"]]],"Product and guide metadata disagree")
         return len(wanted)

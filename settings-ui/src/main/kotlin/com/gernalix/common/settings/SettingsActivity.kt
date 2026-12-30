@@ -232,6 +232,7 @@ class SettingsActivity : ComponentActivity() {
         val manager = getSystemService(ShortcutManager::class.java)
         if (manager?.isRequestPinShortcutSupported != true) {
             Detail(stringResource(R.string.shortcuts_unavailable))
+            HelpButton(HelpKey("settings.shortcuts.error"))
             return
         }
         fun pin(backup: Boolean) {
@@ -245,7 +246,7 @@ class SettingsActivity : ComponentActivity() {
                 Toast.makeText(this, R.string.shortcut_error, Toast.LENGTH_SHORT).show()
         }
         Panel {
-            Detail(stringResource(R.string.shortcut_info))
+            HelpTitle(stringResource(R.string.shortcut_info),HelpKey("settings.shortcuts.launcher"))
             Action(R.string.shortcut_settings) { pin(false) }
             Action(R.string.shortcut_backup) { pin(true) }
         }
