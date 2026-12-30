@@ -305,6 +305,48 @@ class Example(unittest.TestCase):
         current=self.sync.run(sha=self.sha)
         self.assertEqual(len(self.publish(expected_plan=digest(current))["operations"]),3)
 
+    def test_first_reservation_survives_a_rejected_preview_and_followup(self):
+        first=self.commit()
+        self.topics["X20"]["key"]="example.other"
+        self.review["scope"]="A draft attempts to appropriate a chapter"
+        self.write()
+        bad=self.commit()
+        with self.assertRaises(Refused):
+            audit(Project(self.base),first)
+        (self.base/"reader.py").write_text("value = 3\n")
+        self.review["scope"]="Changing the baseline cannot validate a collision"
+        self.write()
+        followup=self.commit()
+        with self.assertRaises(Refused):
+            audit(Project(self.base),bad)
+        self.topics["X20"]["key"]="example.x20"
+        self.review["scope"]="Restore the original registered owner"
+        self.write()
+        self.commit()
+        report=audit(Project(self.base),followup)
+        self.assertIn("X20",report["topics"])
+        self.assertEqual(report["rejectedPreviewBindings"],[
+            {"commit":bad,"id":"X20","reservedKey":"example.x20"}])
+
+    def test_history_retains_published_bindings_even_after_a_later_unrelated_change(self):
+        self.commit()
+        self.registry["share"]="https://workflowy.com/s/public/example"
+        self.registry["rootFingerprint"]="a"*64
+        for n,row in enumerate(self.topics.values(),1):
+            node=str(UUID(int=n))
+            row.update(nodeId=node,url=self.registry["share"]+"#/"+node[-12:])
+        self.write()
+        self.commit()
+        self.topics["X20"]["key"]="example.other"
+        self.write()
+        corrupted=self.commit()
+        self.topics["X20"]["key"]="example.x20"
+        self.review["scope"]="Returning a label cannot repair a published conflict"
+        self.write()
+        self.commit()
+        with self.assertRaises(Refused):
+            audit(Project(self.base),corrupted)
+
     def test_release_gate_and_revision_identity(self):
         self.registry["channel"]="release"
         self.write()

@@ -116,11 +116,39 @@ def verify_review(project,report):
     return declaration
 
 
+def reservations(project,base):
+    """First reservation wins, even across a rejected preview and later unrelated pushes.
+
+    An invalid draft cannot acquire a previously assigned ID. A candidate may repair it
+    only by restoring that ID's original owner. Published bindings are never replaceable.
+    """
+    revisions=git(project.base,"rev-list","--reverse","--topo-order","HEAD^@",base,
+                  "--","guide/registry.json").splitlines()
+    owners={}
+    conflicts=[]
+    for commit in revisions:
+        registry=snapshot(project.base,commit)
+        if not registry:
+            continue
+        for key,row in registry["topics"].items():
+            first=owners.setdefault(key,row["key"])
+            if row["key"]==first:
+                continue
+            require(registry["channel"]=="preview" and not row.get("nodeId") and not row.get("url")
+                    and not row.get("aliases"),"A public identity conflict requires recovery")
+            require(project.topics.get(key,{}).get("key")==first,"Restore the first topic reservation for "+key)
+            conflicts.append({"commit":commit,"id":key,"reservedKey":first})
+            # Compare every original identity and all lifecycle and binding properties.
+            # The invalid preview never owned this ID and cannot displace the earlier owner.
+            row["key"]=first
+        check_history(registry,project.registry)
+    return conflicts
+
+
 def audit(project,base,branches=()):
     require(re.fullmatch(r"[a-f0-9]{40}",base),"A full baseline commit is required")
     old=snapshot(project.base,base)
-    if old:
-        check_history(old,project.registry)
+    conflicts=reservations(project,base)
     for branch in branches:
         concurrent=snapshot(project.base,branch)
         if concurrent:
@@ -130,7 +158,7 @@ def audit(project,base,branches=()):
     if old and report["topics"]:
         require("guide/impact.json" in report["files"],"Record a fresh semantic review for this candidate")
     verify_review(project,report)
-    report.update(base=base,candidate=git(project.base,"rev-parse","HEAD").strip(),reviewedBranches=len(branches))
+    report.update(rejectedPreviewBindings=conflicts,base=base,candidate=git(project.base,"rev-parse","HEAD").strip(),reviewedBranches=len(branches))
     return report
 
 
