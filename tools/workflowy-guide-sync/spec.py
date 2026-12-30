@@ -52,6 +52,8 @@ def safe_path(root, name):
 def public_url(url):
     if not isinstance(url, str):
         return False
+    if any(ord(x)<33 for x in url) or re.search(r"%(?:2e|2f|5c|25)",url,re.I):
+        return False
     parsed = urlsplit(url)
     return bool(parsed.scheme == "https" and parsed.netloc == "workflowy.com" and not parsed.query
                 and re.fullmatch(r"/s/[A-Za-z0-9._~%/-]+", parsed.path)
@@ -126,7 +128,8 @@ class Project:
         require(r["channel"] in {"preview","release"} and r["version"] in r["supported"] and
                 all(re.fullmatch(r"[0-9][a-zA-Z0-9_.-]*", v) for v in r["supported"]), "Inconsistent versions")
         require(set(self.content) == set(self.topics) and self.topics and self.contexts, "Content and registry differ")
-        require(not r.get("share") or public_url(r["share"]), "Private or invalid root URL")
+        require(not r.get("share") or (public_url(r["share"]) and "#" not in r["share"] and
+                re.fullmatch(r"[a-f0-9]{64}",r.get("rootFingerprint",""))),"Private or invalid root URL")
         require(not re.search(r"https?://|op://|<",self.config["root"]["title"]+self.config["root"]["note"]),
                 "Root must contain only public text")
         keys, nodes, urls, ranks = set(), set(), set(), set()

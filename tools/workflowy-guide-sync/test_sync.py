@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from uuid import UUID
 
-from guide import root_under
+from guide import root_under, validate_proof, download_proof
 from impact import audit
-from spec import Project, Refused, check_history, encode, public_url, read
+from spec import digest, Project, Refused, check_history, encode, public_url, read
 from sync import GuideSync, exclusive, tree
 
 
@@ -252,6 +252,58 @@ class Example(unittest.TestCase):
         self.commit()
         with self.assertRaises(Refused):
             audit(revised,self.sha)
+
+    def test_verified_public_report_requires_fresh_readback_version_revision_and_every_chapter(self):
+        registry=digest(self.project.registry)
+        request={"registry":registry,"revision":self.sha,"afterMs":1234567890123}
+        success=dict(revision=self.sha,registry=registry,version="1",startedAtMs=1234567890124,
+                     atMs=1234567890140,run=77,success=True,contentMatches=True,verified=3)
+        validate_proof(self.project,success,request,77)
+        for key,value in dict(version="2",verified=2,startedAtMs=1234567890122,atMs=1234567890122,
+                              success=False,contentMatches=False,revision="b"*40,registry="wrong",run=76).items():
+            with self.subTest(key=key),self.assertRaises(Refused):
+                validate_proof(self.project,dict(success,**{key:value}),request,77)
+
+    def test_public_evidence_download_bound_to_attempt_and_artifact_digest(self):
+        import hashlib
+        import io
+        import zipfile
+        from unittest.mock import patch
+        self.project.config["repository"]="example/client"
+        proof=dict(revision=self.sha,run=77,attempt=2)
+        data=io.BytesIO()
+        with zipfile.ZipFile(data,"w") as archive:
+            archive.writestr("anonymous.json",encode(proof))
+        raw=data.getvalue()
+        artifact={"name":"guide-evidence-2-"+self.sha,"id":888,"expired":False,
+                  "size_in_bytes":len(raw),"digest":"sha256:"+hashlib.sha256(raw).hexdigest()}
+        def response(args,**kwargs):
+            path=args[-1]
+            if path.endswith("/runs/77"):
+                out=encode(dict(head_sha=self.sha,run_attempt=2,conclusion="success")).encode()
+            elif path.endswith("/artifacts?per_page=100"):
+                out=encode(dict(artifacts=[artifact])).encode()
+            else:
+                self.assertTrue(path.endswith("/artifacts/888/zip"))
+                out=raw
+            return subprocess.CompletedProcess(args,0,stdout=out)
+        with patch("guide.subprocess.run",side_effect=response):
+            self.assertEqual(download_proof(self.project,self.sha,77),proof)
+            artifact["digest"]="sha256:"+"0"*64
+            with self.assertRaises(Refused):
+                download_proof(self.project,self.sha,77)
+            artifact["name"]="guide-evidence-1-"+self.sha
+            with self.assertRaises(Refused):
+                download_proof(self.project,self.sha,77)
+
+    def test_write_rechecks_reviewed_plan(self):
+        proposal=self.sync.run(sha=self.sha)
+        self.project.content["X10"]["body"]="Changed between proposal and write."
+        with self.assertRaises(Refused):
+            self.publish(expected_plan=digest(proposal))
+        self.assertEqual(self.api.writes,[])
+        current=self.sync.run(sha=self.sha)
+        self.assertEqual(len(self.publish(expected_plan=digest(current))["operations"]),3)
 
     def test_release_gate_and_revision_identity(self):
         self.registry["channel"]="release"

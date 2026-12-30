@@ -226,11 +226,11 @@ class GuideSync:
         self.state=self.directory/"checkpoint.json"
         self.last=self.directory/"last-synchronized.json"
 
-    def run(self, *, write=False, sha="", recover=False):
+    def run(self, *, write=False, sha="", recover=False, expected_plan=None):
         with exclusive(self.directory):
-            return self._run(write,sha,recover)
+            return self._run(write,sha,recover,expected_plan)
 
-    def _run(self,write,sha,recover):
+    def _run(self,write,sha,recover,expected_plan):
         wanted=desired(self.project)
         token=digest([list(wanted),wanted])
         self.anchor()
@@ -256,6 +256,8 @@ class GuideSync:
                 "topics":len(wanted),"target":token,"dryRun":not write}
         if not write:
             return report
+        if expected_plan is not None:
+            require(digest(dict(report,dryRun=True))==expected_plan,"Plan changed since review")
         require(re.fullmatch(r"[a-f0-9]{40}",sha),"A complete source revision is required")
         def checkpoint(command):
             store(self.state,dict(image(current),root=self.root,target=token,pending=command,revision=sha,atMs=now_ms()))

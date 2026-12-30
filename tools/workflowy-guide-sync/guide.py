@@ -99,6 +99,8 @@ def publish(args,project):
     require(not os.environ.get("GITHUB_ACTIONS"),"No private runtime in CI")
     prefix=project.registry["appId"]
     work=Path.home()/".local/state/workflowy-guide-sync"/prefix
+    work.mkdir(parents=True,mode=0o700,exist_ok=True)
+    require(not work.is_symlink() and (work.stat().st_mode & 0o077)==0, "Private directory required")
     with exclusive(work/"session"):
         return synchronize(args,project,work)
 
@@ -133,7 +135,7 @@ def synchronize(args,project,work):
                 "workflows":successful,"result":"incomplete","channel":project.registry["channel"]}
         receipt=work/"publication.json"
         store(receipt,record)
-        result=sync.run(sha=revision,write=True,recover=args.reconcile)
+        result=sync.run(sha=revision,write=True,recover=args.reconcile,expected_plan=digest(dry))
         # Credentials stay here. Browser evidence comes from an isolated anonymous run on the public candidate.
         if args.command=="release" or project.registry.get("share"):
             gate=project.config["anonymousWorkflow"]
@@ -149,19 +151,54 @@ def synchronize(args,project,work):
                 "operations":len(result["operations"]),"revision":revision,"atMs":record["atMs"]}
 
 
+def download_proof(project,revision,run_id):
+    """Only import the proof artifact attached to this successful workflow ID and SHA."""
+    import io
+    import zipfile
+    slug=project.config["repository"]
+    def fetch(path):
+        result=subprocess.run(["gh","api","repos/"+slug+path],capture_output=True,check=False)
+        require(not result.returncode,"GitHub anonymous report inaccessible")
+        return result.stdout
+    row=json.loads(fetch(f"/actions/runs/{run_id}"))
+    require(row["head_sha"]==revision and row["conclusion"]=="success","Unconfirmed anonymous run")
+    name=f"guide-evidence-{row['run_attempt']}-{revision}"
+    artifacts=json.loads(fetch(f"/actions/runs/{run_id}/artifacts?per_page=100"))["artifacts"]
+    matches=[x for x in artifacts if x["name"]==name and not x["expired"]]
+    require(len(matches)==1 and matches[0]["size_in_bytes"]<=4*1024*1024,"Missing anonymous artifact for current attempt")
+    data=fetch(f"/actions/artifacts/{matches[0]['id']}/zip")
+    import hashlib
+    require("sha256:"+hashlib.sha256(data).hexdigest()==matches[0]["digest"],"Proof artifact digest mismatch")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        require(archive.namelist().count("anonymous.json")==1 and archive.getinfo("anonymous.json").file_size<1000000,
+                "Invalid proof document")
+        proof=json.loads(archive.read("anonymous.json"))
+    require(proof["revision"]==revision and proof["run"]==run_id and proof["attempt"]==row["run_attempt"],
+            "Mismatched proof")
+    return proof
+
+
 def audit_after_publish(project,revision,result,successful):
     """A fresh public receipt is required after the last remote mutation, even when resuming."""
     path=Path.home()/".local/state/workflowy-guide-sync"/project.registry["appId"]
     request=path/"anonymous-required.json"
     if result["operations"] or not request.exists() or read(request).get("revision")!=revision:
         store(request,{"revision":revision,"afterMs":result["verifiedAtMs"],"registry":digest(project.registry)})
-    require((path/"anonymous.json").is_file(), "Fresh public proof required after synchronization")
-    report=read(path/"anonymous.json")
-    require(report["revision"]==revision and report["atMs"]>=read(request)["afterMs"] and
-            report["registry"]==digest(project.registry) and report["success"] is True and
+    pending=read(request)
+    run_id=successful[project.config["anonymousWorkflow"]]
+    report=download_proof(project,revision,run_id)
+    validate_proof(project,report,pending,run_id)
+    store(path/"anonymous.json",report)
+    return run_id
+
+
+def validate_proof(project,report,pending,run_id):
+    require(report["revision"]==pending["revision"] and report["version"]==project.registry["version"] and
+            type(report["atMs"]) is int and type(report["startedAtMs"]) is int and
+            pending["afterMs"]<=report["startedAtMs"]<=report["atMs"] and
+            report["registry"]==pending["registry"]==digest(project.registry) and report["success"] is True and
             report["verified"]==len(project.topics) and report["contentMatches"] is True and
-            report["run"]==successful[project.config["anonymousWorkflow"]],"Missing fresh anonymous evidence")
-    return report["run"]
+            report["run"]==run_id, "Missing fresh anonymous evidence. Re-run only the public guide job")
 
 
 def main():
