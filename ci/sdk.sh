@@ -11,7 +11,16 @@ for package in 'platforms;android-37.1' 'build-tools;36.0.0' 'ndk;28.2.13676358'
   fi
 done
 if (( ${#packages[@]} )); then
-  "$sdk" --sdk_root="$ANDROID_HOME" --install "${packages[@]}"
+  # A transient truncated download must never be treated as an installed package.
+  # Retry the official installer once, preserving SDK Manager's archive checks.
+  if ! "$sdk" --sdk_root="$ANDROID_HOME" --install "${packages[@]}"; then
+    echo "Retrying the pinned Android SDK installation once"
+    sleep 5
+    "$sdk" --sdk_root="$ANDROID_HOME" --install "${packages[@]}"
+  fi
+  for package in "${packages[@]}"; do
+    test -s "$ANDROID_HOME/${package/;/\/}/source.properties"
+  done
 fi
 test -s "$ANDROID_HOME/platforms/android-37.1/android.jar"
 test -x "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"

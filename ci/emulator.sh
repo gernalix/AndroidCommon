@@ -47,6 +47,9 @@ wait_for_settings() {
 
 review="$RUNNER_TEMP/settings-review"
 mkdir -p "$review"
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell svc power stayon true
 adb install qa/build/outputs/apk/debug/*.apk
 adb install qa/build/outputs/apk/androidTest/debug/*.apk
 failed=0

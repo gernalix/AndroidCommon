@@ -52,7 +52,33 @@ def validate(rows,known,expected):
     return active[0]
 
 
-def navigate(page,url,share,title,known):
+def bind_public_root(rows,known,root,direct):
+    """The public share can have a presentation root distinct from the owner's node.
+
+    Bind that one root only at bootstrap, on the exact authorized URL, after authenticating
+    every expected top-level chapter by its independent fingerprint. Never adopt a chapter ID.
+    """
+    label=root["title"]
+    focus=[x for x in rows if x["selected"] and x["visible"]]
+    require(len(focus)==1 and comparable(focus[0]["label"])==label,"Missing public guide root")
+    top=focus[0]
+    require(uuid(top["id"]) and not top["writable"] and not top["refs"] and
+            comparable(top["note"])==comparable(root["note"]),"Different public root details")
+    children=[x for x in rows if x is not top and x["id"]]
+    visible=[comparable(x["label"]) for x in children if x["visible"]]
+    require(direct and all(visible.count(title)==1 for title in direct),"Incomplete root inventory")
+    for child in children:
+        name=comparable(child["label"])
+        require(name!=label and uuid(child["id"]) and fingerprint(child["id"])==known.get(name)
+                and not child["writable"],"Unverified root child")
+    public=fingerprint(top["id"])
+    require(public not in [v for k,v in known.items() if k!=label],"Root is a child")
+    if public!=known[label]:
+        print("Verified dedicated public root alias against",len(direct),"top-level chapters",flush=True)
+    return public
+
+
+def navigate(page,url,share,title,known,discovery=None):
     require(same_share(share,url),"Invalid public destination")
     response=page.goto(url,wait_until="domcontentloaded",timeout=45000)
     require(not response or response.ok,"Navigation failed")
@@ -61,6 +87,9 @@ def navigate(page,url,share,title,known):
         page.wait_for_timeout(450)
         require(same_share(share,page.url),"Public view left the guide")
         rows=outline(page)
+        if discovery is not None:
+            require(url==share and page.url.rstrip("/")==share.rstrip("/"),"Unexpected public landing page")
+            known[title]=bind_public_root(rows,known,*discovery)
         return validate(rows,known,title),rows
     except Exception:
         # Only structural counts may appear in public diagnostics.
@@ -69,6 +98,11 @@ def navigate(page,url,share,title,known):
             visible=sum(r["visible"] for r in rows),identifiers=sum(uuid(r["id"]) for r in rows),
             recognized=sum(comparable(r["label"]) in known for r in rows),
             knownIds=sum(fingerprint(r["id"]) in known.values() for r in rows),
+            activeKnown=sum(r["selected"] and known.get(comparable(r["label"]))==fingerprint(r["id"]) for r in rows),
+            activeTitle=sum(r["selected"] and comparable(r["label"])==title for r in rows),
+            notes=sum(bool(comparable(r["note"])) for r in rows),
+            markers=sum("Guide topic " in r["note"] for r in rows),
+            scopedBullets=sum(same_share(share,r["href"]) and r["href"]!=share for r in rows),
             readOnly=sum(not r["writable"] for r in rows),login=page.locator("input[type=password]").count(),
             insideShare=same_share(share,page.url)), flush=True)
         raise
@@ -108,17 +142,18 @@ def verify_public(project,bootstrap=None):
         browser=playwright.chromium.launch(executable_path=shutil.which("google-chrome"),headless=True)
         session=browser.new_context(service_workers="block",permissions=[])
         try:
-            def read(url,title):
+            def read(url,title,discovery=None):
                 page=session.new_page()
                 try:
-                    current,rows=navigate(page,url,share,title,known)
+                    current,rows=navigate(page,url,share,title,known,discovery)
                     for item in rows:
                         if item["id"]:
                             found[comparable(item["label"])]=item
                     return current
                 finally:
                     page.close()
-            first=read(share,root["title"])
+            direct=[titles[k] for k,topic in project.topics.items() if topic["parent"] is None]
+            first=read(share,root["title"],(root,direct) if bootstrap else None)
             require(comparable(first["note"])==comparable(root["note"]) and not first["refs"],"Unrecognized public root")
             for key in project.ordered():
                 topic=project.topics[key]
@@ -142,10 +177,17 @@ def verify_public(project,bootstrap=None):
                         matches=False
                 evidence[key]={"nodeId":result["id"],"url":address}
                 print("Verified anonymous focus and read-only access",key,flush=True)
+            if bootstrap:
+                # A session-random root cannot become a permanent target.
+                session.close()
+                session=browser.new_context(service_workers="block",permissions=[])
+                second=read(share,root["title"])
+                require(second["id"]==first["id"] and comparable(second["note"])==comparable(root["note"])
+                        and not second["refs"],"Unstable shared root")
         finally:
             session.close()
             browser.close()
     require(len({t["url"] for t in evidence.values()})==len(titles),"Duplicate public URL")
     require(not bootstrap or matches,"Initial public readback differs from canonical copy")
     return {"verified":len(evidence),"success":len(evidence)==len(project.topics),"contentMatches":matches,
-            "atMs":time.time_ns()//1000000,"share":share,"rootFingerprint":fingerprints["root"],"topics":evidence}
+            "atMs":time.time_ns()//1000000,"share":share,"rootFingerprint":known[root["title"]],"topics":evidence}
