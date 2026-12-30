@@ -25,8 +25,8 @@ dependencyResolutionManagement {
     }
 }
 // The consumer owns the root and its products. All libraries retain their own project directories.
-val external = file("shared/android-common").isDirectory
-val common = if (external) file("shared/android-common") else rootDir
+val external = rootDir.resolve("shared/android-common").isDirectory
+val common = if (external) rootDir.resolve("shared/android-common") else rootDir
 if (external) {
     require(common.resolve("build.gradle.kts").isFile) { "Initialize the pinned dependency." }
     rootProject.buildFileName = "shared/android-common/build.gradle.kts"
@@ -35,7 +35,7 @@ listOf("storage", "backup", "settings-ui", "personal").forEach { module ->
     include(":" + module)
     project(":" + module).projectDir = common.resolve(module)
 }
-file("apps").listFiles().orEmpty().filter { it.resolve("product.properties").isFile }
+rootDir.resolve("apps").listFiles().orEmpty().filter { it.resolve("product.properties").isFile }
     .sortedBy { it.name }
     .forEach { directory ->
         require(directory.name.matches(Regex("[a-z][a-z0-9_]*")))

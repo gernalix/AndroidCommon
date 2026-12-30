@@ -4,7 +4,13 @@ import re
 import subprocess
 
 files = subprocess.check_output(["git", "ls-files", "-z"]).decode().strip("\0").split("\0")
-legacy = re.compile(r"personal[ _-]?h" + r"ub|\bP" + r"H\b|p" + r"hbackup|hubcontext|hubmodule|:feature:|:contracts:", re.I)
+# Construct the denylist from token pairs so its source can be checked too.
+forbidden = ["personal" + r"[ _-]?hub", r"\bP" + r"H\b", "p" + "hbackup",
+             "hub" + "context", "hub" + "module", ":feature" + ":", ":contracts" + ":"]
+legacy = re.compile("|".join(forbidden), re.I)
+for sentinel in ("personal" + "Hub", "P" + "H", ":feature" + ":", "hub" + "Context"):
+    if not legacy.search(sentinel):
+        raise SystemExit("Broken namespace rule")
 for name in files:
     path = Path(name)
     if path.suffix in {".apk", ".aab", ".age", ".db", ".sqlite", ".key", ".jks", ".log"}:
