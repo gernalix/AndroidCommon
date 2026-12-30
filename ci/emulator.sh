@@ -16,7 +16,7 @@ run_suite() {
     [[ "$4" =~ ^[A-Za-z0-9._]+(,[A-Za-z0-9._]+)*$ ]]
     selector=(-e class "$4")
   fi
-  result=$(adb shell am instrument -w -e revisit "${5:-false}" "${selector[@]}" -e synthetic true -e second "$second" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
+  result=$(adb shell am instrument -w -e revisit "${5:-false}" -e theme "${6:-light}" "${selector[@]}" -e synthetic true -e second "$second" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
   printf '%s\n' "$result"
   [[ "$result" =~ OK\ \(([0-9]+)\ tests?\) && "${BASH_REMATCH[1]}" -ge "$minimum" ]] || return 1
   ! grep -Eq 'FAILURES|INSTRUMENTATION_FAILED|Process crashed|Tests run: 0' <<<"$result"
@@ -88,8 +88,8 @@ for product in "${products[@]}"; do
   if [[ -d "$product/build/outputs/apk/androidTest/personal/debug" ]]; then
     adb install "$product"/build/outputs/apk/androidTest/personal/debug/*.apk
     # All products exercise the same SAF destination. Run the common tests before any product fixtures.
-    common=com.gernalix.qa.SettingsPreviewTest,com.gernalix.qa.SharedFolderTest
-    run_suite "$package" 2 "$second" "$common" || failed=1
+    common=com.gernalix.qa.SettingsPreviewTest,com.gernalix.qa.SharedFolderTest,com.gernalix.qa.SystemThemeTest
+    run_suite "$package" 3 "$second" "$common" || failed=1
     second=true
     ((suites+=1))
     suite=$(sed -n 's/^deviceSuite=//p' "$product/product.properties")
@@ -128,6 +128,7 @@ for product in "${products[@]}"; do
   adb shell settings get system font_scale | grep -Eq '^1[.]3'
   adb exec-out screencap -p > "$review/${product##*/}-22-narrow.png"
   adb shell am force-stop "$package"
+  run_suite "$package" 1 false com.gernalix.qa.SystemThemeTest false dark
 done
 count=$(find "$review" -type f -name '*.png' -size +4k | wc -l)
 for product in "${products[@]}"; do
